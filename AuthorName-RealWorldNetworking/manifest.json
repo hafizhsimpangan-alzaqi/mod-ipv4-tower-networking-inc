@@ -1,0 +1,20 @@
+{
+	"name": "RealWorldNetworking",
+	"namespace": "AuthorName",
+	"version_number": "0.1.0",
+	"description": "Real-world IPv4 (CIDR/VLSM) and IEEE 802.1Q VLAN networking mod for Tower Networking Inc.",
+	"website_url": "",
+	"dependencies": [],
+	"extra": {
+		"godot": {
+			"authors": ["AuthorName"],
+			"compatible_mod_loader_version": ["6.0.0"],
+			"compatible_game_version": [],
+			"config_defaults": {},
+			"incompatibilities": [],
+			"load_before": [],
+			"optional_dependencies": [],
+			"tags": ["networking", "vlan", "ipv4"]
+		}
+	}
+}

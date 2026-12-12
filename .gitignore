@@ -1,0 +1,20 @@
+# Game symlinks, hardlinks, and generated PCK build artifacts
+launch/
+build/*.pck
+build/boot_assets/
+
+# Godot & Python caches
+.godot/
+*.import
+__pycache__/
+*.pyc
+
+# Logs & crash dumps
+*.log
+*.core
+
+# Native binaries & packed game assets (never commit)
+*.x86_64
+*.pck
+*.so
+*.so.*
