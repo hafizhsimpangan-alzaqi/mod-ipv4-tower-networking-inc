@@ -4,6 +4,7 @@
 | Atribut | Detail |
 | :--- | :--- |
 | **Nama Proyek** | TNI Real-World Networking Mod (IPv4 CIDR/Subnetting/VLSM & VLAN 802.1Q) |
+| **Rilis Mod** | v1.1.0 — Static routing multi-hop dan DHCPv4 |
 | **Versi Dokumen** | 1.0 |
 | **Acuan Baseline** | `PRD_TNI_CIDR_VLAN_Mod.md` (v2.0) & `SRS_TNI_CIDR_VLAN_Mod.md` (v1.0) |
 | **Target Engine** | Godot Engine (*Godot Mod Loader* — GDScript) |
@@ -263,3 +264,22 @@ Agar tidak merusak struktur paket bawaan game, mod menyisipkan properti/metadata
    * **Tes 3 (Router-on-a-Stick):** 2 Host di VLAN berbeda terhubung ke Switch $\rightarrow$ Trunk ke 1 port Router dengan 2 sub-interface $\rightarrow$ `ping` antar-Host wajib sukses.
    * **Tes 4 (Mixed-Port):** Host di dalam VLAN melakukan `ping` ke Host yang terhubung ke port fisik non-VLAN pada Router yang sama $\rightarrow$ `ping` wajib sukses.
    * **Tes 5 (Save/Load):** Simpan game setelah konfigurasi Tes 3, muat ulang game, dan jalankan `ping` kembali $\rightarrow$ wajib tetap sukses.
+## Rilis v1.1.0
+
+- Ikuti [SRS](SRS.md#rilis-v110). RoutingTable memilih prefix terpanjang
+  lalu metrik terkecil. Resolusi gateway harus berakhir di interface aktif
+  connected, termasuk sub-interface. Simpan tujuan IPv4 akhir terpisah dari
+  next-hop L2. Hanya router penerus mengurangi TTL. Echo reply melakukan
+  lookup baru dari tujuan kembali ke sumber.
+- DhcpEngine menggunakan antrean PacketControl dan tag VLAN switch untuk
+  RWN_DHCP_DISCOVER → OFFER → REQUEST → ACK sesuai alur pemilihan
+  [RFC 2131 §3.1](https://www.rfc-editor.org/rfc/rfc2131.html#section-3.1).
+  Cocokkan transaksi, HWADDR, server dan subnet ingress. Reservasi sementara
+  mencegah tawaran ganda. Periksa ulang sebelum commit binding. Pilih host
+  bebas terendah selain network, broadcast, alamat lokal dan pengecualian.
+  ACK memasang alamat dan opsi. Release atau kedaluwarsa membebaskan alamat.
+  Simulasi memakai pesan internal tanpa relay atau encoding UDP eksternal.
+- DeviceNetState menyimpan static_routes, dhcp_pools, dhcp_excluded_ranges,
+  dhcp_bindings dan opsi per interface di rwn_mod_state. Gunakan waktu Unix
+  untuk akhir sewa, default kosong untuk data lama dan bangun ulang indeks
+  setelah load. Transaksi yang belum selesai tidak dipersistenkan.

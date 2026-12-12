@@ -13,6 +13,14 @@ func has_rwn_ip_config() -> bool:
 			return true
 	return false
 
+func get_rwn_dns_servers() -> Array:
+	for port in rwn_state.interfaces:
+		var cfg = rwn_state.interfaces[port]
+		if cfg.dhcp_enabled and rwn_state.is_interface_effectively_up(port) and not cfg.dns_servers.is_empty():
+			return cfg.dns_servers
+	return networkctl.designated_dns_servers
+
+
 func has_rwn_switch_config() -> bool:
 	return not rwn_state.switchports.is_empty() or rwn_state.vlan_db.size() > 1
 

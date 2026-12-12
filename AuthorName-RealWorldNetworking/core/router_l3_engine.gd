@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Routes = preload("routing_table.gd")
 const IPv4Utils = preload("ipv4_utils.gd")
 const DeviceNetState = preload("device_net_state.gd")
 
@@ -45,11 +46,7 @@ static func find_local_interface(state: DeviceNetState, dst_ip_int: int) -> Stri
 
 
 static func lookup_route(state: DeviceNetState, dst_ip_int: int) -> Dictionary:
-	# state.routing_table is pre-sorted descending by prefix, then ascending by metric.
-	for route in state.routing_table:
-		if IPv4Utils.is_ip_in_subnet(dst_ip_int, int(route["network_int"]), int(route["prefix"])):
-			return route
-	return {}
+	return Routes.lookup(state, dst_ip_int)
 
 
 static func _drop(reason: String, ingress_if: String = "", new_ttl: int = 0) -> Dictionary:
@@ -110,12 +107,19 @@ static func route_packet(
 	if matched_route.is_empty():
 		return _drop("NO_ROUTE", ingress_if, new_ttl)
 
-	# Resolve egress interface (supports recursive single-step lookup if static route omits out_interface).
-	var out_if: String = str(matched_route.get("out_interface", ""))
-	var route_next_hop: int = int(matched_route.get("next_hop_int", 0))
-	if out_if.is_empty() and route_next_hop != 0:
-		var nh_route: Dictionary = lookup_route(state, route_next_hop)
-		out_if = str(nh_route.get("out_interface", ""))
+	return egress(state, dst_ip_int, new_ttl, ingress_if, matched_route)
+
+
+static func originate(state, dst: int, ttl: int) -> Dictionary:
+	var route := Routes.lookup(state, dst)
+	if route.is_empty():
+		return _drop("NO_ROUTE")
+	return egress(state, dst, ttl, "", route)
+
+
+static func egress(state, dst_ip_int: int, new_ttl: int, ingress_if: String, matched_route: Dictionary) -> Dictionary:
+	var out_if: String = str(matched_route.out_interface)
+	var route_next_hop: int = int(matched_route.next_hop_int)
 
 	# 5. Egress interface status & 802.1Q encapsulation decision.
 	if out_if.is_empty() or not _is_interface_effectively_up(state, out_if):

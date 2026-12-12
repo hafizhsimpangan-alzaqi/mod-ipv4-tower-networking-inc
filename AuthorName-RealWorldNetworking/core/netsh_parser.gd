@@ -1,5 +1,7 @@
 extends RefCounted
 
+const DHCP = preload("dhcp_engine.gd")
+const Routes = preload("routing_table.gd")
 const IPv4Utils = preload("ipv4_utils.gd")
 const DeviceNetState = preload("device_net_state.gd")
 
@@ -58,6 +60,8 @@ static func try_help(raw_command: String) -> Dictionary:
 	var tokens: PackedStringArray = cleaned.split(" ", false)
 	var cmd: String = tokens[0].to_lower()
 
+	if cmd in ["help", "?"] and tokens.size() >= 2 and tokens[1].to_lower() in ["ip", "no", "show", "route"]:
+		return try_help(" ".join(tokens.slice(1)) + " ?")
 	if cmd == "help":
 		if tokens.size() == 2 and tokens[1].to_lower() in ["rwn", "mod"]:
 			return _res(true, true, get_full_help())
@@ -72,6 +76,10 @@ static func try_help(raw_command: String) -> Dictionary:
 	if not has_help:
 		return _res(false, true, "")
 
+	if "dhcp" in cleaned.to_lower().split(" ") and cmd in ["ip", "show", "no"]:
+		return _res(true, true, _help_dhcp())
+	if cmd == "no" and cleaned.to_lower().contains("route"):
+		return _res(true, true, _help_ip_route())
 	match cmd:
 		"rwn":
 			return _res(true, true, get_full_help())
@@ -114,6 +122,7 @@ static func execute(state: DeviceNetState, raw_command: String) -> Dictionary:
 	if cleaned.is_empty():
 		return _res(false, true, "")
 
+	state.expire_leases()
 	var help_res: Dictionary = try_help(cleaned)
 	if help_res["handled"]:
 		return help_res
@@ -152,7 +161,11 @@ static func _handle_no(state: DeviceNetState, tokens: PackedStringArray) -> Dict
 			if tokens.size() < 3:
 				return _res(true, false, "ERR: Incomplete 'no ip' command. Type 'no help' for usage.")
 			var sub: String = tokens[2].to_lower()
+			if sub == "dhcp":
+				return _dhcp(state, tokens.slice(3), true)
 			if sub in ["addr", "add", "address"]:
+				if tokens.size() == 5 and tokens[4].to_lower() == "dhcp":
+					return _client(state, tokens[3], true)
 				if tokens.size() < 4 or tokens.size() > 6:
 					return _res(true, false, "ERR: Usage: no ip addr <interface>. Type 'ip addr help' for usage.")
 				var target_if: String = tokens[3]
@@ -235,7 +248,12 @@ static func _delete_vlan_with_report(state: DeviceNetState, vid: int) -> Diction
 static func _remove_route_tokens(state: DeviceNetState, tokens: PackedStringArray, net_idx: int) -> Dictionary:
 	if tokens.size() <= net_idx:
 		return _res(true, false, "ERR: Missing route prefix. Type 'ip route help' for usage.")
-	var parsed: Dictionary = IPv4Utils.parse_cidr(tokens[net_idx])
+	var net = tokens[net_idx]
+	if not net.contains("/"):
+		if tokens.size() <= net_idx + 1:
+			return _res(true, false, "ERR: Missing subnet mask")
+		net_idx += 1
+	var parsed = IPv4Utils.parse_ip_args(net, "" if net.contains("/") else tokens[net_idx])
 	if not parsed["valid"]:
 		return _res(true, false, parsed["error"])
 
@@ -243,11 +261,11 @@ static func _remove_route_tokens(state: DeviceNetState, tokens: PackedStringArra
 	var rem_count: int = tokens.size() - (net_idx + 1)
 	if rem_count == 1:
 		nh_int = IPv4Utils.ip_to_int(tokens[net_idx + 1])
-		if nh_int < 0:
+		if nh_int <= 0 or nh_int == IPv4Utils.MASK_32BIT:
 			return _res(true, false, "ERR: Invalid next-hop IPv4 address '%s'" % tokens[net_idx + 1])
 	elif rem_count == 2 and tokens[net_idx + 1].to_lower() == "via":
 		nh_int = IPv4Utils.ip_to_int(tokens[net_idx + 2])
-		if nh_int < 0:
+		if nh_int <= 0 or nh_int == IPv4Utils.MASK_32BIT:
 			return _res(true, false, "ERR: Invalid next-hop IPv4 address '%s'" % tokens[net_idx + 2])
 	elif rem_count != 0:
 		return _res(true, false, "ERR: Usage: no ip route <network/prefix> [via <next_hop>]. Type 'ip route help' for usage.")
@@ -269,7 +287,11 @@ static func _handle_ip(state: DeviceNetState, tokens: PackedStringArray) -> Dict
 
 	var sub: String = tokens[1].to_lower()
 	match sub:
+		"dhcp":
+			return _dhcp(state, tokens.slice(2), false)
 		"addr", "add", "address":
+			if tokens.size() == 4 and tokens[3].to_lower() == "dhcp":
+				return _client(state, tokens[2], false)
 			# ip addr del <if_name> | ip addr <if_name> <ip/prefix> | <ip> <netmask>
 			if tokens.size() >= 3 and tokens[2].to_lower() in ["del", "delete", "clear"]:
 				if tokens.size() != 4:
@@ -443,7 +465,12 @@ static func _handle_route(state: DeviceNetState, tokens: PackedStringArray, star
 			# route add <net/prefix> [via] <next_hop> [out_if] [metric]
 			if tokens.size() < start_idx + 3:
 				return _res(true, false, "ERR: Incomplete 'ip route add' arguments. Type 'ip route help' for usage.")
-			var parsed: Dictionary = IPv4Utils.parse_cidr(tokens[start_idx + 1])
+			var net = tokens[start_idx + 1]
+			if not net.contains("/"):
+				start_idx += 1
+				if tokens.size() < start_idx + 3:
+					return _res(true, false, "ERR: Missing next hop")
+			var parsed = IPv4Utils.parse_ip_args(net, "" if net.contains("/") else tokens[start_idx + 1])
 			if not parsed["valid"]:
 				return _res(true, false, parsed["error"])
 
@@ -457,7 +484,7 @@ static func _handle_route(state: DeviceNetState, tokens: PackedStringArray, star
 				return _res(true, false, "ERR: Too many arguments for 'ip route add'. Type 'ip route help' for usage.")
 
 			var nh_int: int = IPv4Utils.ip_to_int(tokens[nh_pos])
-			if nh_int < 0:
+			if nh_int <= 0 or nh_int == IPv4Utils.MASK_32BIT:
 				return _res(true, false, "ERR: Invalid next-hop IPv4 address '%s'" % tokens[nh_pos])
 
 			var out_if: String = ""
@@ -467,10 +494,13 @@ static func _handle_route(state: DeviceNetState, tokens: PackedStringArray, star
 				var maybe_metric: int = IPv4Utils.parse_uint_range(tokens[nh_pos + 1], 1, 65535)
 				if maybe_metric >= 1:
 					metric = maybe_metric
+				elif tokens[-1].to_lower() == "metric" or tokens[-1].is_valid_int():
+					return _res(true, false, "ERR: Expected metric 1-65535")
 				else:
 					out_if = tokens[nh_pos + 1]
 			elif extra_count == 2:
-				out_if = tokens[nh_pos + 1]
+				if tokens[nh_pos + 1].to_lower() != "metric":
+					out_if = tokens[nh_pos + 1]
 				metric = IPv4Utils.parse_uint_range(tokens[nh_pos + 2], 1, 65535)
 				if metric < 1:
 					return _res(true, false, "ERR: Route metric must be an integer >= 1")
@@ -615,6 +645,8 @@ static func _handle_show(state: DeviceNetState, tokens: PackedStringArray) -> Di
 		target = tokens[2].to_lower()
 		shown = "%s %s" % [tokens[1], tokens[2]]
 
+	if target == "dhcp" and tokens.size() == 4:
+		return _show_dhcp(state, tokens[3].to_lower())
 	match target:
 		"interfaces", "interface", "int", "if", "ip", "add", "addr", "address":
 			return _res(true, true, _format_interfaces(state))
@@ -654,6 +686,9 @@ static func _format_interfaces(state: DeviceNetState) -> String:
 		rows.append([k, st, ip_col, mask_col, net_col, bcast_col, vlan_col])
 
 	var out: String = format_table(headers, rows)
+	for port in names:
+		if state.interfaces[port].dhcp_enabled:
+			out += "\nDHCP %s: %s" % [port, DHCP.status(state, port)]
 	if rows.is_empty():
 		out += "\n(no interfaces configured)"
 	if state.gateway_int != 0:
@@ -669,6 +704,10 @@ static func _format_routes(state: DeviceNetState) -> String:
 		var net_str: String = "%s/%d" % [IPv4Utils.int_to_ip(r["network_int"]), int(r["prefix"])]
 		var nh_str: String = "direct" if int(r["next_hop_int"]) == 0 else IPv4Utils.int_to_ip(r["next_hop_int"])
 		var out_if: String = str(r.get("out_interface", ""))
+		if kind == "S" and r.prefix == 0:
+			kind = "S*"
+		if out_if.is_empty():
+			out_if = Routes.connected(state, r.next_hop_int)
 		rows.append([kind, net_str, nh_str, out_if if not out_if.is_empty() else "-", str(int(r["metric"]))])
 	var out: String = format_table(headers, rows)
 	if rows.is_empty():
@@ -726,7 +765,8 @@ static func get_full_help() -> String:
 		"  IPv4 & Routing (aliases: 'ip add' = 'ip addr', 'int' = 'interface'):",
 		"    ip addr <if> <ip/prefix | ip mask>   Assign IPv4 CIDR/VLSM or netmask",
 		"    ip gateway <ip>                      Set host default gateway",
-		"    ip route add <net/pfx> [via] <nh> [if] [metric]",
+		"    ip route add <net/pfx | net mask> [via] <nh> [metric <n>]",
+		"  ip dhcp ? | ip addr <if> dhcp",
 		"    ip link <if> <up|down>               Bring interface UP or DOWN",
 		"    interface <parent>.<id> vlan <vid>   Create 802.1Q sub-interface",
 		"  IEEE 802.1Q VLAN & Switchport:",
@@ -749,7 +789,8 @@ static func _help_ip() -> String:
 		"  ip addr <if> <ip/prefix | ip mask>     Assign IPv4 address (VLSM validated)",
 		"  no ip addr <if>                        Remove IPv4 address from interface",
 		"  ip gateway <ip> | no ip gateway        Set or clear default gateway",
-		"  ip route add <net/pfx> [via] <nh> [if] [metric]",
+		"  ip route add <net/pfx | net mask> [via] <nh> [metric <n>]",
+		"  ip dhcp ? | ip addr <if> dhcp",
 		"  no ip route <net/pfx> [via <nh>]       Delete static route",
 		"  ip link <if> <up|down>                 Enable or disable interface",
 		"Example: ip addr port0 192.168.10.2/24",
@@ -761,6 +802,7 @@ static func _help_ip_addr() -> String:
 		"Usage:",
 		"  ip addr <interface> <ip>/<prefix>      Assign IPv4 in CIDR notation (/0-/32)",
 		"  ip addr <interface> <ip> <netmask>     Assign IPv4 with dotted-decimal mask",
+		"  ip addr <if> dhcp | ip dhcp renew <if> | ip dhcp release <if>",
 		"  no ip addr <interface>                 Clear IPv4 & remove connected route",
 		"Aliases: 'ip add', 'ip address', 'ip addr del <interface>'",
 		"Examples:",
@@ -784,9 +826,9 @@ static func _help_ip_gateway() -> String:
 static func _help_ip_route() -> String:
 	return "\n".join([
 		"Usage:",
-		"  ip route add <net/prefix> [via] <next_hop> [interface] [metric]",
-		"  ip route del <net/prefix> [via <next_hop>]",
-		"  no ip route <net/prefix> [via <next_hop>]",
+		"  ip route add <net/prefix | net mask> [via] <next_hop> [metric <n>] (1-65535)",
+		"  ip route del <net/prefix | net mask> [[via] <next_hop>]",
+		"  no ip route <net/prefix | net mask> [via <next_hop>]",
 		"Examples:",
 		"  ip route add 0.0.0.0/0 via 203.0.113.2 port1",
 		"  ip route add 10.10.0.0/16 192.168.20.254 port0.20 10",
@@ -866,6 +908,7 @@ static func _help_interface() -> String:
 static func _help_show() -> String:
 	return "\n".join([
 		"Usage:",
+		"  show ip dhcp pool | show ip dhcp binding",
 		"  show interfaces  IPv4, mask, subnet, status & dot1q",
 		"    aliases: show int | interface | ip add | ip addr | ip address | ip int | ip interface",
 		"  show route       LPM routing table (Connected & Static)",
@@ -879,12 +922,145 @@ static func _help_show() -> String:
 
 static func _help_no() -> String:
 	return "\n".join([
-		"Usage (Cisco IOS-style negation):",
+		"Usage:",
+		"  no ip addr <if> dhcp | no ip dhcp pool <name> [option]",
+		"  no ip dhcp excluded-address <first> [last]",
 		"  no ip addr <interface>                 Clear IPv4 & remove connected route (alias: no ip add)",
 		"  no ip gateway                          Clear host default gateway (0.0.0.0)",
-		"  no ip route <net/prefix> [via <nh>]    Delete static route",
+		"  no ip route <net/prefix | net mask> [via <nh>]    Delete static route",
 		"  no interface <parent>.<sub_id>         Delete 802.1Q sub-interface (alias: no int)",
 		"  no vlan <2-4094>                       Delete VLAN & reset its access ports to VLAN 1",
 		"  no port <port>                         Reset switchport to default (access VLAN 1)",
 		"  no port <port> trunk allowed <vid>     Remove one VLAN from trunk allowed list",
 	])
+
+
+static func _help_dhcp() -> String:
+	return "\n".join([
+		"[no] ip dhcp excluded-address <first> [last]",
+		"[no] ip dhcp pool <name> network <net/prefix | net mask>",
+		"[no] ip dhcp pool <name> default-router <ip> | dns-server <ip> ...",
+		"[no] ip dhcp pool <name> domain-name <domain> | lease <seconds>",
+		"no ip dhcp pool <name> [option]",
+		"[no] ip addr <if> dhcp | [no] ip dhcp renew <if> | [no] ip dhcp release <if>",
+		"no renew releases the lease, no release restarts discovery.",
+		"show ip dhcp pool | show ip dhcp binding"])
+
+
+static func _client(state, port, release):
+	var action = DHCP.start(state, port, release)
+	if action.has("error"):
+		return _res(true, false, "ERR: " + action.error)
+	var note = "RELEASE" if release else "DISCOVER queued, awaiting OFFER. Check show interfaces for REQUEST / ACK"
+	var res = _res(true, true, "DHCP %s: %s" % [port, note])
+	res.dhcp = action
+	return res
+
+
+static func _dhcp(state, args, remove):
+	var invalid = _res(true, false, "ERR: Invalid DHCP arguments. Type 'ip dhcp ?'")
+	if args.size() < 2:
+		return invalid
+	var op = args[0].to_lower()
+	var label = args[1]
+	if op in ["renew", "release"] and args.size() == 2:
+		return _client(state, label, (op == "release") != remove)
+	if op == "excluded-address" and args.size() <= 3:
+		var first = IPv4Utils.ip_to_int(label)
+		var last = IPv4Utils.ip_to_int(args[-1])
+		if first < 0 or last < first:
+			return invalid
+		var pair = [first, last]
+		if remove:
+			state.dhcp_excluded_ranges.erase(pair)
+		elif not state.dhcp_excluded_ranges.has(pair):
+			state.dhcp_excluded_ranges.append(pair)
+		return _res(true, true, "OK: DHCP exclusions updated")
+	if op != "pool":
+		return invalid
+	var pool = state.dhcp_pools.get(label, {}).duplicate(true)
+	if remove and args.size() == 2:
+		state.dhcp_pools.erase(label)
+		for table in [state.dhcp_bindings, state.dhcp_offers]:
+			for hw in table.keys():
+				if table[hw].pool == label:
+					table.erase(hw)
+		return _res(true, true, "OK: DHCP pool removed")
+	if args.size() < 3:
+		return invalid
+	var key = {"network":"network", "default-router":"gateway", "dns-server":"dns",
+		"domain-name":"domain", "lease":"lease"}.get(args[2].to_lower(), "")
+	if key == "":
+		return invalid
+	if remove:
+		if args.size() > 3:
+			var expected = pool.get(key)
+			if key == "dns":
+				expected = " ".join(pool.get(key, []))
+			elif key == "network" and pool.has(key):
+				var spec = IPv4Utils.parse_ip_args(args[3], args[4] if args.size() == 5 else "")
+				if args.size() > 5 or not spec.valid or spec.ip_int != pool.network.network_int or spec.prefix != pool.network.prefix:
+					return invalid
+			elif key == "gateway" and pool.has(key):
+				expected = IPv4Utils.int_to_ip(pool.gateway)
+			elif key == "lease" and pool.has(key):
+				expected = int(pool.lease)
+			if key != "network" and str(expected) != " ".join(args.slice(3)):
+				return invalid
+		if not pool.erase(key):
+			return invalid
+	elif args.size() < 4 or (args.size() > 4 and key != "dns" and key != "network"):
+		return invalid
+	elif key == "network":
+		if args.size() > 5:
+			return invalid
+		var net = IPv4Utils.parse_ip_args(args[3], args[4] if args.size() == 5 else "")
+		if not net.valid or net.prefix > 30 or net.ip_int != net.network_int:
+			return invalid
+		pool.network = net
+	elif key == "dns":
+		pool.dns = []
+		for ip in args.slice(3):
+			var addr = IPv4Utils.ip_to_int(ip)
+			if addr <= 0 or addr == IPv4Utils.MASK_32BIT:
+				return invalid
+			pool.dns.append(ip)
+	elif key == "gateway":
+		pool.gateway = IPv4Utils.ip_to_int(args[3])
+		if pool.gateway <= 0 or pool.gateway == IPv4Utils.MASK_32BIT:
+			return invalid
+	elif key == "lease":
+		pool.lease = IPv4Utils.parse_uint_range(args[3], 1, 2147483647)
+		if pool.lease < 1:
+			return invalid
+	else:
+		var label_pattern = RegEx.create_from_string("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+		if args[3].length() > 253:
+			return invalid
+		for part in args[3].split("."):
+			if not label_pattern.search(part):
+				return invalid
+		pool.domain = args[3]
+	if pool.has("gateway") and pool.has("network"):
+		if pool.gateway <= pool.network.network_int or pool.gateway >= pool.network.broadcast_int:
+			return _res(true, false, "ERR: Gateway outside pool host range")
+	state.dhcp_pools[label] = pool
+	return _res(true, true, "OK: DHCP pool %s updated" % label)
+
+
+static func _show_dhcp(state, target):
+	var rows = []
+	if target == "pool":
+		for label in state.dhcp_pools:
+			var pool = state.dhcp_pools[label]
+			var net = pool.get("network", {})
+			var subnet = "-" if net.is_empty() else "%s/%d" % [IPv4Utils.int_to_ip(net.network_int), net.prefix]
+			rows.append([label, subnet, IPv4Utils.int_to_ip(pool.gateway) if pool.has("gateway") else "-",
+				",".join(pool.get("dns", [])), pool.get("domain", "-"), str(int(pool.get("lease", 86400)))])
+		return _res(true, true, format_table(["POOL","NETWORK","GATEWAY","DNS","DOMAIN","LEASE(s)"], rows))
+	if target == "binding":
+		for hw in state.dhcp_bindings:
+			var b = state.dhcp_bindings[hw]
+			rows.append([hw, IPv4Utils.int_to_ip(b.ip), b.pool, b.port, Time.get_datetime_string_from_unix_time(b.expires)])
+		return _res(true, true, format_table(["HWADDR","IP","POOL","INTERFACE","EXPIRES (UTC)"], rows))
+	return _res(true, false, _help_dhcp())

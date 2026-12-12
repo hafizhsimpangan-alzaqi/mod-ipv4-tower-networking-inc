@@ -85,7 +85,7 @@ static func _build_subnet_dict(ip_int: int, prefix: int) -> Dictionary:
 	else:
 		first_host_int = (network_int + 1) & MASK_32BIT
 		last_host_int = (broadcast_int - 1) & MASK_32BIT
-		host_count = (1 << (32 - prefix)) - 2
+		host_count = broadcast_int - network_int - 1
 
 	return {
 		"valid": true,

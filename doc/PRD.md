@@ -5,6 +5,7 @@
 | :--- | :--- |
 | **Nama Proyek** | TNI Real-World Networking Mod (IPv4 CIDR/Subnetting & VLAN 802.1Q) |
 | **Target Game** | *Tower Networking Inc.* (Godot Engine) |
+| **Rilis Mod** | v1.1.0 — Static routing multi-hop dan DHCPv4 |
 | **Versi Dokumen** | 2.0 (Revisi Vendor-Neutral & Detail Teknis) |
 | **Status** | Final Draft — Siap untuk Penyusunan SRS, TDD, dan Master Prompt |
 | **Target Eksekusi** | AI Coding Agent (Antigravity / Codex) & Developer Mod |
@@ -173,3 +174,12 @@ Mod dinyatakan memenuhi syarat dan siap digunakan di dalam game apabila seluruh 
 5. [ ] **Konektivitas Inter-VLAN (Router-on-a-Stick):** Perangkat di VLAN A berhasil melakukan `ping` ke perangkat di VLAN B melalui satu jalur *trunk* menuju Router yang memiliki sub-interface untuk kedua VLAN tersebut.
 6. [ ] **Konektivitas Port Campuran:** Perangkat pada port non-VLAN di Router tetap dapat berkomunikasi dengan perangkat di dalam VLAN melalui proses *routing* Layer 3.
 7. [ ] **Kompatibilitas & Persistensi:** *Save file* lama tetap dapat dimuat tanpa error, dan konfigurasi mod yang baru dibuat tetap tersimpan setelah game di-*save* dan di-*load* ulang.
+## Rilis v1.1.0 — Tahap 7
+
+Cakupan ini menggantikan penundaan DHCP pada fase pertama. Pemain dapat
+menghubungkan beberapa router dengan rute statis spesifik atau default,
+lalu menguji ping dua arah. Router menyediakan alamat, gateway, DNS dan
+domain melalui pool per subnet. Host, server dan router dapat meminta,
+memperbarui atau melepas sewa pada interface pilihan. Broadcast tetap di
+VLAN lokal. Pemain dapat memeriksa rute, pool, binding dan status klien
+tanpa mengubah save v1.0.0 secara manual. Sintaks dan kriteria ada di [SRS](SRS.md#rilis-v110).

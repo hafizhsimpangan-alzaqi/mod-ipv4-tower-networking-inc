@@ -25,6 +25,11 @@ var switchports: Dictionary = {}
 
 # Static routes configured by user; merged with connected routes into routing_table.
 var static_routes: Array = []
+var dhcp_pools = {}
+var dhcp_bindings = {}
+var dhcp_excluded_ranges = []
+var dhcp_offers = {}
+var dhcp_pending = {}
 
 # Combined connected + static routes, sorted descending by prefix then ascending by metric.
 var routing_table: Array = []
@@ -36,6 +41,8 @@ static func is_valid_vlan_id(vlan_id: int) -> bool:
 
 func _make_default_interface(parent: String = "", vlan_id: int = 0) -> Dictionary:
 	return {
+		"dhcp_enabled": false, "lease_expires_at": 0, "dns_servers": [],
+		"domain_name": "", "dhcp_gateway": 0, "dhcp_server": "",
 		"ip_int": 0,
 		"prefix": 0,
 		"mask_int": 0,
@@ -122,6 +129,7 @@ func delete_subinterface(sub_name: String) -> Dictionary:
 		if parent_map.is_empty():
 			subif_by_parent_vlan.erase(parent_if)
 
+	_reset_client(sub_name)
 	interfaces.erase(sub_name)
 	rebuild_routing_table()
 	return {"ok": true, "error": ""}
@@ -176,6 +184,7 @@ func set_interface_ip(if_name: String, arg1: String, arg2: String = "") -> Dicti
 			return {"ok": false, "error": "ERR: Subnet overlaps with interface %s" % other_name}
 
 	var cfg: Dictionary = ensure_interface(if_name)
+	_reset_client(if_name)
 	cfg["ip_int"] = parsed["ip_int"]
 	cfg["prefix"] = parsed["prefix"]
 	cfg["mask_int"] = parsed["mask_int"]
@@ -189,6 +198,7 @@ func clear_interface_ip(if_name: String) -> Dictionary:
 	if not interfaces.has(if_name):
 		return {"ok": false, "error": "ERR: Interface %s does not exist" % if_name}
 	var cfg: Dictionary = interfaces[if_name]
+	_reset_client(if_name)
 	cfg["ip_int"] = 0
 	cfg["prefix"] = 0
 	cfg["mask_int"] = 0
@@ -196,6 +206,31 @@ func clear_interface_ip(if_name: String) -> Dictionary:
 	cfg["broadcast_int"] = 0
 	rebuild_routing_table()
 	return {"ok": true, "error": ""}
+
+
+func _reset_client(port: String):
+	var cfg = interfaces[port]
+	dhcp_pending.erase(port)
+	if cfg.dhcp_enabled:
+		if gateway_int == cfg.dhcp_gateway:
+			gateway_int = 0
+		cfg.merge({"dhcp_enabled": false, "lease_expires_at": 0, "dns_servers": [],
+			"domain_name": "", "dhcp_gateway": 0, "dhcp_server": ""}, true)
+
+
+func expire_leases():
+	if interfaces.is_empty() and dhcp_bindings.is_empty() and dhcp_offers.is_empty():
+		return
+	var now = int(Time.get_unix_time_from_system())
+	for table in [dhcp_bindings, dhcp_offers, dhcp_pending]:
+		for key in table.keys():
+			if not table[key] is Dictionary or _safe_int(table[key].get("expires")) <= now:
+				table.erase(key)
+	for port in interfaces:
+		var cfg = interfaces[port]
+		if cfg.dhcp_enabled and cfg.lease_expires_at > 0 and cfg.lease_expires_at <= now:
+			clear_interface_ip(port)
+			cfg.dhcp_enabled = true
 
 
 func set_gateway(ip_str: String) -> Dictionary:
@@ -444,7 +479,7 @@ func to_dict() -> Dictionary:
 
 	var ifaces_out: Dictionary = {}
 	for if_name in interfaces.keys():
-		ifaces_out[if_name] = interfaces[if_name].duplicate()
+		ifaces_out[if_name] = interfaces[if_name].duplicate(true)
 
 	var static_out: Array = []
 	for r in static_routes:
@@ -452,6 +487,9 @@ func to_dict() -> Dictionary:
 
 	return {
 		"version": 1,
+		"dhcp_pools": dhcp_pools.duplicate(true),
+		"dhcp_excluded_ranges": dhcp_excluded_ranges.duplicate(true),
+		"dhcp_bindings": dhcp_bindings.duplicate(true),
 		"gateway_int": gateway_int,
 		"interfaces": ifaces_out,
 		"vlan_db": vlan_db_out,
@@ -468,6 +506,21 @@ static func _safe_int(val, default_val: int = 0) -> int:
 
 func from_dict(data: Dictionary) -> void:
 	gateway_int = _safe_int(data.get("gateway_int", 0)) & IPv4Utils.MASK_32BIT
+	dhcp_pending.clear()
+	dhcp_offers.clear()
+	var pools = data.get("dhcp_pools", {})
+	var bindings = data.get("dhcp_bindings", {})
+	var ranges = data.get("dhcp_excluded_ranges", data.get("dhcp_excluded", []))
+	dhcp_pools = pools.duplicate(true) if pools is Dictionary else {}
+	dhcp_bindings = bindings.duplicate(true) if bindings is Dictionary else {}
+	dhcp_excluded_ranges.clear()
+	if ranges is Array:
+		for pair in ranges:
+			if pair is Array and pair.size() == 2:
+				var first = _safe_int(pair[0], -1)
+				var last = _safe_int(pair[1], -1)
+				if first >= 0 and last >= first and last <= IPv4Utils.MASK_32BIT:
+					dhcp_excluded_ranges.append([first, last])
 	interfaces.clear()
 	subif_by_parent_vlan.clear()
 
@@ -487,6 +540,13 @@ func from_dict(data: Dictionary) -> void:
 			cfg["broadcast_int"] = _safe_int(src.get("broadcast_int", 0)) & IPv4Utils.MASK_32BIT
 			cfg["up"] = bool(src.get("up", true))
 			cfg["is_subinterface"] = bool(src.get("is_subinterface", not parent.is_empty()))
+			cfg.dhcp_enabled = bool(src.get("dhcp_enabled", false))
+			cfg.lease_expires_at = _safe_int(src.get("lease_expires_at"))
+			cfg.dhcp_gateway = _safe_int(src.get("dhcp_gateway"))
+			cfg.dhcp_server = str(src.get("dhcp_server", ""))
+			cfg.domain_name = str(src.get("domain_name", ""))
+			if src.get("dns_servers") is Array:
+				cfg.dns_servers = src.dns_servers.duplicate()
 			interfaces[str(if_name)] = cfg
 			if cfg["is_subinterface"] and not parent.is_empty() and is_valid_vlan_id(vid):
 				if not subif_by_parent_vlan.has(parent):
@@ -553,3 +613,4 @@ func from_dict(data: Dictionary) -> void:
 				})
 
 	rebuild_routing_table()
+	expire_leases()

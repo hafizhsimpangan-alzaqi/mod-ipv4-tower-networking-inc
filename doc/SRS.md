@@ -4,6 +4,7 @@
 | Atribut | Detail |
 | :--- | :--- |
 | **Nama Proyek** | TNI Real-World Networking Mod (IPv4 CIDR/Subnetting & VLAN 802.1Q) |
+| **Rilis Mod** | v1.1.0 — Static routing multi-hop dan DHCPv4 |
 | **Versi Dokumen** | 1.0 |
 | **Acuan Dokumen** | `PRD_TNI_CIDR_VLAN_Mod.md` (Versi 2.0 — Vendor-Neutral) |
 | **Target Engine** | Godot Engine (*Godot Mod Loader* — GDScript) |
@@ -165,3 +166,23 @@ Mod ini bukan aplikasi mandiri, melainkan ekstensi yang dimuat melalui **Godot M
 | Paket *untagged* masuk ke Trunk Port | Diberi tag sesuai `native_vlan` (default `1`). |
 | Dua sub-interface pada port Router yang sama memakai VLAN ID sama | **Tolak** — Duplikasi enkapsulasi 802.1Q pada satu *parent interface*. |
 | Host mengirim paket ke subnet berbeda tanpa Default Gateway | **Gagal** — Kembalikan status *Network Unreachable* ke utilitas diagnostik. |
+## Rilis v1.1.0
+
+Di bawah ini NET menerima network/prefix atau network mask desimal kontigu.
+
+- RT7. `ip route add NET [via] <gateway> [metric <n>]` menerima metrik
+  positif. `no ip route NET [[via] <gateway>]` menghapus rute terkait.
+  `show route` menandai connected C, static S dan default S* (0.0.0.0/0).
+  Uji ping melalui dua router dengan LPM arah pergi dan pulang serta TTL.
+- DS7. `ip dhcp excluded-address <awal> [akhir]` inklusif.
+  `ip dhcp pool <nama>` diikuti salah satu opsi `network NET`,
+  `default-router <ip>`, `dns-server <ip> ...`, `domain-name <nama>`,
+  `lease <detik>` (default 86400). Awalan `no` menghapus rentang, opsi
+  atau seluruh pool. `show ip dhcp pool` dan `show ip dhcp binding`
+  menampilkan konfigurasi dan sewa aktif per HWADDR.
+- DC7. `ip addr <if> dhcp` dan `ip dhcp renew <if>` memulai DORA lokal.
+  `ip dhcp release <if>` melepas sewa. Tampilkan status dan DNS melalui
+  `show interfaces` dan tooltip. Sediakan help dan ? untuk sintaks di atas.
+  Jika alamat host 1–10 dikecualikan pada /24 kosong, klien pertama mendapat
+  host 11, tetap sama saat renew dan setelah save/load. VLAN lain tidak
+  mendapat tawaran. Save lama memulai dengan DHCP nonaktif.

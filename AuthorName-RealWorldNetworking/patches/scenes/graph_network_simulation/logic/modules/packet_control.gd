@@ -1,6 +1,8 @@
 extends LogicControlModule
 class_name PacketControlModule
 
+const DHCP = preload("res://rwn_mod/core/dhcp_engine.gd")
+const L3 = preload("res://rwn_mod/core/router_l3_engine.gd")
 const RWN_IPv4Utils = preload("res://rwn_mod/core/ipv4_utils.gd")
 
 @onready var clk_timer: Timer = $Clock
@@ -223,6 +225,7 @@ func _on_clock_timeout() -> void :
 
 		return
 
+	parent_controller.rwn_state.expire_leases()
 	flush_out_queue()
 	var dfvar: float = MathUtils.get_detfloat_from_snum() * (default_clock_period)
 
@@ -231,6 +234,9 @@ func _on_clock_timeout() -> void :
 	)
 
 
+	_process_in_queue()
+
+func _process_in_queue():
 	if len(packet_in_queue) < 1:
 		return
 
@@ -265,7 +271,15 @@ func _on_clock_timeout() -> void :
 			continue
 
 
-		pkt.ttl -= 1
+		if pkt.has("rwn_next_hop") or pkt.has("rwn_dhcp"):
+			if not rwn_ingress(pkt):
+				continue
+		if pkt.has("rwn_next_hop"):
+			pkt.rwn_l2_budget -= 1
+			if pkt.rwn_l2_budget < 0:
+				continue
+		elif pkt.previous_controller != null or not parent_controller.has_rwn_ip_config() or RWN_IPv4Utils.ip_to_int(pkt.dst_laddr) < 0:
+			pkt.ttl -= 1
 
 
 		var thist_ref: Dictionary = {
@@ -336,6 +350,8 @@ func _on_clock_timeout() -> void :
 		pkt.root.total_bw_consumed += pkt.traffic_weight
 
 
+		if pkt.has("rwn_dhcp") or rwn_echo(pkt):
+			continue
 		pkt.root.try_access_hopped_node(parent_controller, pkt)
 
 		if is_pkt_for_self(pkt):
@@ -346,24 +362,8 @@ func _on_clock_timeout() -> void :
 			if parent_controller.has_rwn_ip_config():
 				var rwn_dst_int: int = RWN_IPv4Utils.ip_to_int(str(pkt.get("dst_laddr", "")))
 				if rwn_dst_int >= 0:
-					var st = parent_controller.rwn_state
-					var same_subnet: bool = false
-					var gw_valid: bool = false
-					for if_name in st.interfaces.keys():
-						if not st.is_interface_effectively_up(if_name):
-							continue
-						var icfg: Dictionary = st.interfaces[if_name]
-						if int(icfg.get("ip_int", 0)) == 0:
-							continue
-						if RWN_IPv4Utils.is_ip_in_subnet(rwn_dst_int, int(icfg["network_int"]), int(icfg["prefix"])):
-							same_subnet = true
-							break
-						if st.gateway_int != 0 and RWN_IPv4Utils.is_ip_in_subnet(st.gateway_int, int(icfg["network_int"]), int(icfg["prefix"])):
-							gw_valid = true
-					if not same_subnet and not gw_valid:
-						pkt.root.account_packet_drop_reason("Network Unreachable")
-						continue
-					pkt["rwn_vlan_id"] = 0
+					rwn_forward(pkt, true)
+					continue
 
 			for port_id in parent_controller.network_ports:
 				copy_packet_to_out_queue(pkt, port_id)
@@ -403,3 +403,85 @@ func is_pkt_for_self(packet: Dictionary) -> bool:
 		return false
 
 	return parent_controller.has_logical_address(packet.dst_laddr)
+
+
+func rwn_send_dhcp(port: String, msg: Dictionary):
+	var cfg = parent_controller.rwn_state.interfaces[port]
+	var root = NetworkPacketRoot.new()
+	root.src_controller = parent_controller
+	root.src_hwaddr = parent_controller.hardware_address
+	if parent_controller.is_inside_tree():
+		root.src_controller_np = parent_controller.get_path()
+	msg.get_or_add("hw", root.src_hwaddr)
+	var tc = "udp/68" if msg.kind in [DHCP.OFFER, DHCP.ACK] else "udp/67"
+	var frame = root.get_packet(tc, 1, msg.kind, "255.255.255.255")
+	frame.rwn_dhcp = msg
+	frame.rwn_vlan_id = cfg.vlan_id
+	put_packet_to_out_queue(frame, cfg.parent if cfg.is_subinterface else port)
+
+
+func rwn_ingress(pkt: Dictionary) -> bool:
+	var state = parent_controller.rwn_state
+	var port = str(pkt.curr_ingress_port_id)
+	if pkt.rwn_vlan_id:
+		port = state.get_subinterface_by_vlan(port, pkt.rwn_vlan_id)
+	if pkt.has("rwn_dhcp"):
+		if not state.interfaces.has(port):
+			return true # Let a switch process the broadcast.
+		var pending = state.dhcp_pending.get(port, {})
+		var response = DHCP.receive(state, port, parent_controller.hardware_address, pkt.rwn_dhcp)
+		if not response.is_empty():
+			rwn_send_dhcp(port, response)
+		if pending.has("stdout") and pending.xid == pkt.rwn_dhcp.xid:
+			var output = pending.stdout.get_ref()
+			if is_instance_valid(output):
+				if response.get("kind") == DHCP.REQUEST:
+					output.print_line("DHCP %s: OFFER received, REQUEST sent" % port)
+				elif pkt.rwn_dhcp.kind == DHCP.ACK and not state.dhcp_pending.has(port):
+					var cfg = state.interfaces[port]
+					output.print_line("DHCP %s: ACK %s/%d" % [port, RWN_IPv4Utils.int_to_ip(cfg.ip_int), cfg.prefix])
+		return false
+	if not pkt.has("rwn_next_hop") or not parent_controller.has_rwn_ip_config() or (not state.interfaces.has(port) and parent_controller.has_rwn_switch_config()):
+		return true
+	return state.is_interface_effectively_up(port) and state.interfaces[port].ip_int == pkt.rwn_next_hop
+
+
+func rwn_forward(pkt: Dictionary, origin: bool) -> bool:
+	var state = parent_controller.rwn_state
+	var dst = RWN_IPv4Utils.ip_to_int(pkt.dst_laddr)
+	var dec = L3.originate(state, dst, pkt.ttl) if origin else L3.route_packet(
+		state, pkt.curr_ingress_port_id, pkt.rwn_vlan_id, dst, pkt.ttl)
+	if dec.action != "FORWARD":
+		pkt.root.account_packet_drop_reason(dec.reason)
+		return false
+	var frame = pkt.duplicate()
+	frame.rwn_next_hop = dec.next_hop_int
+	frame.rwn_vlan_id = dec.out_vlan_id
+	frame.ttl = dec.new_ttl
+	frame.rwn_l2_budget = NetworkPacketRoot.default_ttl
+	if origin:
+		frame.src_laddr = RWN_IPv4Utils.int_to_ip(state.interfaces[dec.out_interface].ip_int)
+		frame.src_nwaddr = frame.src_laddr
+	put_packet_to_out_queue(frame, dec.out_physical_port)
+	return true
+
+
+# The vanilla matcher completes ping on first contact. Defer it until the
+# echo reply actually reaches the original sender via an independent lookup.
+func rwn_echo(pkt: Dictionary) -> bool:
+	if not pkt.has("rwn_next_hop") or pkt.traffic_class != "icmp" or not is_pkt_for_self(pkt):
+		return false
+	if pkt.has("rwn_echo_request"):
+		if pkt.root.src_controller == parent_controller and is_instance_valid(pkt.src_controller):
+			pkt.root.try_access_hopped_node(pkt.src_controller, pkt.rwn_echo_request)
+		return true
+	if pkt.request_data != "netsh ping":
+		return false
+	var reply = pkt.root.get_packet("icmp", 1, "RWN_ECHO_REPLY", pkt.src_laddr)
+	reply.rwn_echo_request = pkt
+	reply.src_controller = parent_controller
+	reply.src_hwaddr = parent_controller.hardware_address
+	if parent_controller.is_inside_tree():
+		reply.src_controller_np = parent_controller.get_path()
+	rwn_forward(reply, true)
+	return true

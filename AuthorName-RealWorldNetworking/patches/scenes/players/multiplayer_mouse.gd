@@ -1,6 +1,7 @@
 extends Node2D
 class_name MultiplayerMouse
 
+const RWN_DHCP = preload("res://rwn_mod/core/dhcp_engine.gd")
 const RWN_IPv4Utils = preload("res://rwn_mod/core/ipv4_utils.gd")
 
 const HIGH_BLUE_COLARR: Array[Color] = [
@@ -743,6 +744,8 @@ static func _rwn_build_tooltip_lines(lgctl) -> String:
 			for if_name in sorted_keys:
 				var cfg = ifaces.get(if_name)
 				if cfg is Dictionary:
+					if cfg.get("dhcp_enabled", false):
+						out += "\n%-16s: %s" % ["DHCP " + if_name, RWN_DHCP.status(rwn, if_name)]
 					var ip_int: int = int(cfg.get("ip_int", 0))
 					if ip_int != 0:
 						ip_entries.append("%s/%d" % [RWN_IPv4Utils.int_to_ip(ip_int), int(cfg.get("prefix", 0))])

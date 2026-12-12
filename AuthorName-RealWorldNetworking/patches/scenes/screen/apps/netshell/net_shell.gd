@@ -400,13 +400,21 @@ func _rwn_try_exec(cmdstr: String, stdout) -> Dictionary:
 		return {"handled": true, "ok": false}
 
 	var target_lc: LogicController = _rwn_find_device(target_addr)
-	if target_lc == null:
+	if not is_instance_valid(target_lc):
 		stdout.print_error("ERR: Target device '%s' not found (run 'rwn list')" % target_addr)
 		return {"handled": true, "ok": false}
 
 	var res: Dictionary = RWN_NetshParser.execute(target_lc.rwn_state, exec_cmd)
 	if not res["handled"]:
 		return {"handled": false, "ok": true}
+	if res.has("dhcp"):
+		if not is_instance_valid(target_lc.packetctl):
+			stdout.print_error("ERR: DHCP packet controller unavailable")
+			return {"handled": true, "ok": false}
+		var pending = target_lc.rwn_state.dhcp_pending.get(res.dhcp.port)
+		if pending is Dictionary and is_instance_valid(stdout):
+			pending["stdout"] = weakref(stdout)
+		target_lc.packetctl.rwn_send_dhcp(res.dhcp.port, res.dhcp.message)
 	_rwn_print_output(stdout, res["output"], res["ok"])
 	return {"handled": true, "ok": res["ok"]}
 

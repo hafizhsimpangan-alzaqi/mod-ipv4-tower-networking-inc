@@ -341,11 +341,12 @@ func asynchronous_send_packet(pkt: Dictionary, enable_timeout = true) -> Diction
 func send_sync_desigdns_request(
 	domain_name: String, 
 ) -> Dictionary:
-	if len(src_networkctl.designated_dns_servers) > 0:
+	var servers = src_controller.get_rwn_dns_servers() if is_instance_valid(src_controller) else []
+	if not servers.is_empty():
 
 
 		var dns_response: Dictionary
-		for dns_addr in src_networkctl.designated_dns_servers:
+		for dns_addr in servers:
 
 			dns_response = await send_sync_dns_request(domain_name, dns_addr)
 			if not dns_response.err_ec:
