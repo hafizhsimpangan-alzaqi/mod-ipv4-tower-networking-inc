@@ -1,7 +1,7 @@
 # HANDOFF_STATE.md
 - **Last Active Agent:** Codex
-- **Last Updated:** 2026-12-12 12:41
-- **Current Phase:** Tahap 7 — v1.1.0 static routing multi-hop and DHCPv4, headless verified
+- **Last Updated:** 2026-12-12 13:17
+- **Current Phase:** v1.1.1 — Windows launcher bundle, Linux regression verified
 
 ## 1. Discovered Game Internals (Do Not Re-Scan)
 - Paths relative to `AuthorName-RealWorldNetworking/patches/scenes/`. Simulation root G is `graph_network_simulation/`. Godot 4.6.2 template_release requires guarded Variant returns and valid instances. Load game scripts dynamically in the bootstrap after mounting base_game.pck.
@@ -17,10 +17,15 @@
 - [x] Updated packet_control.gd, network_router.gd, vlan_router.gd, added ha_router.gd for forwarding, L2 targeting and echo reply. Updated logic_controller.gd and network_packet_root.gd for DNS, net_shell.gd and multiplayer_mouse.gd for DORA status.
 - [x] Updated rwn_pack_loader.gd. Rebuilt ignored build/rwn_boot.pck (1,459,660 bytes, 45 entries). RWN_SELFTEST=1 ./launch_rwn_mod.sh --headless returned 0, scripts 18/18, stage7_ok=true. Both ping directions TTL 30/30 through two routers, DHCP .11 after exclusions and renew before/after JSON load, tagged router client via switch, VLAN isolation, release, expiry, metric, TTL, invalid input, CLI tables and legacy state passed.
 
+- [x] v1.1.1 added launch_rwn_mod.bat (drag-and-drop, local/game and Steam paths), updated build_rwn_pck.py to generate build/launch_rwn_mod.bat with CRLF next to build/rwn_boot.pck (1,460,636 bytes). Both artifacts are ignored via .gitignore. Bumped manifest.json.
+- [x] rwn_pack_loader.gd resolves RWN_BASE_PCK, base_game.pck, tower_networking_inc.pck, resources.pck and other PCKs excluding rwn_boot.pck. RWN_GAME_DIR points to the original EXE directory in temporary-copy mode. Verified normal Linux launcher (SELFTEST_RC=0, 18/18, stage7_ok=true), plus six isolated headless runs using regular files, spaces in paths, override priority, fallback names, bootstrap exclusion and a separate temporary executable directory. No networking or Linux launcher changes.
+
 ## 3. In-Progress / Blockers / Known Issues
 - [/] Phase 4 headless tests step real packet queues with simulated socket links and clocks. Save tests round-trip state through JSON. Interactive GUI, physical cabling and full game save files remain unverified.
 - v1.0.0 baseline and v1.1.0 both log user://mods/ missing, base_ui.tscn:79 load failure and shutdown resource diagnostics in headless mode. No GDScript errors in final test.
 - DHCP uses simulated broadcast frames, explicit renew via DORA, Unix seconds and one binding per client HWADDR on each server. No relay or automatic T1/T2 renewals.
 
+- [/] Windows cmd.exe and Steam/standalone installs unavailable here. Linux game binary explicitly rejects --main-pack (path overrides compiled out). The BAT checks for that diagnostic with findstr and uses a temporary rwn_boot.exe, pack and DLL copies when detected. This detection and cleanup still need native Windows testing.
+
 ## 4. Exact Next Step for the Next Agent
-- [ ] In the interactive launcher, replay the two-router topology from rwn_pack_loader.gd::_exercise with real cables, save and reload the game, then verify the DHCP lease and return ping using the debugger.
+- [ ] Test the two build files on native Windows Steam and standalone installs, confirming the launcher opens the mod, loads the original game PCK and removes temporary compatibility files on exit.

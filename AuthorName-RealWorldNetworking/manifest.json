@@ -1,7 +1,7 @@
 {
 	"name": "RealWorldNetworking",
 	"namespace": "AuthorName",
-	"version_number": "1.1.0",
+	"version_number": "1.1.1",
 	"description": "Real-world IPv4 (CIDR/VLSM) and IEEE 802.1Q VLAN networking mod for Tower Networking Inc.",
 	"website_url": "",
 	"dependencies": [],

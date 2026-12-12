@@ -39,9 +39,30 @@ static func _pipes_aligned(table_text: String) -> bool:
 	return true
 
 
+static func _find_base_pck(exe_dir: String) -> String:
+	var override_path := OS.get_environment("RWN_BASE_PCK").replace("\\", "/")
+	if not override_path.is_empty() and override_path.get_file().to_lower() != "rwn_boot.pck" and FileAccess.file_exists(override_path):
+		return override_path
+	for name in ["base_game.pck", "tower_networking_inc.pck", "resources.pck"]:
+		var candidate := exe_dir.path_join(name)
+		if FileAccess.file_exists(candidate):
+			return candidate
+	for filename in DirAccess.get_files_at(exe_dir):
+		if filename.get_extension().to_lower() == "pck" and filename.to_lower() != "rwn_boot.pck":
+			return exe_dir.path_join(filename)
+	return ""
+
+
 func _init() -> void:
-	var base_dir: String = OS.get_executable_path().get_base_dir()
-	var base_pck: String = base_dir.path_join("base_game.pck")
+	var exe_dir := OS.get_executable_path().get_base_dir()
+	# Compatibility launcher runs a temporary copy of the executable.
+	var game_dir := OS.get_environment("RWN_GAME_DIR").replace("\\", "/")
+	if not game_dir.is_empty():
+		exe_dir = game_dir
+	var base_pck := _find_base_pck(exe_dir)
+	if base_pck.is_empty():
+		push_error("%s No game pack in %s. Set RWN_BASE_PCK to the original game pack." % [LOG_PREFIX, exe_dir])
+		return
 	var mounted: bool = ProjectSettings.load_resource_pack(base_pck, false)
 	print("%s Base pack mounted: %s (%s)" % [LOG_PREFIX, str(mounted), base_pck])
 	if not mounted:

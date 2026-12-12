@@ -6,6 +6,7 @@ import hashlib
 import os
 import struct
 import sys
+from pathlib import Path
 
 ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 MOD_DIR = os.path.join(ROOT_DIR, "AuthorName-RealWorldNetworking")
@@ -183,6 +184,11 @@ def main() -> int:
 
     entries = collect_entries(args.smoke_test)
     size = write_pck_v3(entries, args.output)
+    launcher = Path(ROOT_DIR) / "launch_rwn_mod.bat"
+    bundle = Path(OUT_PCK).parent
+    bundle.mkdir(exist_ok=True)
+    # Keep cmd.exe line endings even when the source checkout uses LF.
+    (bundle / launcher.name).write_text(launcher.read_text(encoding="ascii"), encoding="ascii", newline="\r\n")
     print(f"Built {args.output} ({size} bytes, {len(entries)} entries, smoke_test={args.smoke_test})")
     return 0
 

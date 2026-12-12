@@ -1,6 +1,7 @@
 # Game symlinks, hardlinks, and generated PCK build artifacts
 launch/
 build/*.pck
+build/launch_rwn_mod.bat
 build/boot_assets/
 
 # Godot & Python caches
