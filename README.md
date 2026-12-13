@@ -1,35 +1,27 @@
 # Real-World Networking Mod untuk Tower Networking Inc.
 
-**Versi mod: v1.1.1**
+**Versi mod: v1.2.0**
 
 Real-World Networking menambahkan konfigurasi jaringan IPv4 realistis ke Tower Networking Inc. Perangkat dipilih dan dikonfigurasi dari terminal `netsh`.
 
 Fitur yang tersedia meliputi IPv4 CIDR dan subnet mask dengan pemeriksaan subnet, VLAN IEEE 802.1Q access dan trunk, router-on-a-stick, routing statis multi-hop dengan longest-prefix match dan default route, serta DHCPv4 server dan client melalui DORA. Konfigurasi disimpan bersama save game. Tooltip perangkat dapat menampilkan alamat IPv4, gateway, VLAN, serta status DHCP dan DNS. CLI menyediakan tabel berkolom rata, bantuan bertingkat, dan perintah penghapusan berawalan `no`.
 
-## Instalasi dan menjalankan mod
+## Quick Start (Windows & Linux)
 
-### Linux
+1. Clone repositori ini ke folder mana saja (memerlukan **Python 3** untuk auto-build pertama kali).
+2. Jalankan launcher sesuai sistem operasi Anda:
+   - **Windows (PowerShell / CMD / klik ganda):**
+     ```bat
+     .\launch_rwn_mod.bat
+     ```
+   - **Linux:**
+     ```bash
+     ./launch_rwn_mod.sh
+     ```
 
-Dari root repositori, jalankan:
+Launcher akan otomatis mendeteksi direktori instalasi *Tower Networking Inc.* (Steam multi-drive via `libraryfolders.vdf` maupun Non-Steam) dan menyimpannya di `rwn_game_dir.txt`. Jika game berada di folder kustom yang tidak terdeteksi, jendela pemilihan file akan muncul sekali di peluncuran pertama (atau Anda dapat melakukan drag-and-drop executable game ke launcher). Jika `build/rwn_boot.pck` belum ada atau skrip mod berubah, launcher otomatis membangunnya sebelum game berjalan.
 
-```bash
-./launch_rwn_mod.sh
-```
-
-Launcher membangun `build/rwn_boot.pck` bila belum ada, lalu menjalankan executable game dari folder `launch/`. Folder tersebut disiapkan sebagai lingkungan lokal launcher. Skrip tidak menulis atau mengganti file instalasi game asli.
-
-### Windows Steam dan Non-Steam
-
-Jalankan `python3 build_rwn_pck.py` sebelum menyalin, bila bundel belum dibuat. Salin dua file berikut ke folder instalasi game Windows:
-
-- `build/rwn_boot.pck`
-- `build/launch_rwn_mod.bat`
-
-Klik ganda `launch_rwn_mod.bat`. Launcher juga menerima drag-and-drop `tower_networking_inc.exe` ke file BAT. Jika executable tidak berada di lokasi yang dicari, seret executable tersebut ke launcher.
-
-Launcher mendeteksi folder game Steam standar dan folder di samping launcher. Jika executable game menolak opsi `--main-pack`, launcher menggunakan salinan executable dan PCK di folder sementara. File instalasi asli tidak diganti.
-
-Mod ini berjalan melalui bootstrap `.pck` yang memuat patch dan modul mod ke game. Karena memakai jalur bootstrap ini, mod tidak dipasang atau dikelola sebagai entri di Avril's Mod Manager.
+File di dalam direktori instalasi game asli tidak pernah dimodifikasi; launcher menata lingkungan sementara di `%TEMP%\rwn_launch` (Windows) atau `launch/` (Linux). Mod ini berjalan melalui bootstrap `.pck`, sehingga tidak perlu dikelola di Avril's Mod Manager.
 
 ## Konsep dasar terminal netsh
 

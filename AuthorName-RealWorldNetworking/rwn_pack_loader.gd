@@ -43,13 +43,17 @@ static func _find_base_pck(exe_dir: String) -> String:
 	var override_path := OS.get_environment("RWN_BASE_PCK").replace("\\", "/")
 	if not override_path.is_empty() and override_path.get_file().to_lower() != "rwn_boot.pck" and FileAccess.file_exists(override_path):
 		return override_path
-	for name in ["base_game.pck", "tower_networking_inc.pck", "resources.pck"]:
+	for name in ["base_game.pck", "Tower Networking Inc.pck", "tower_networking_inc.pck"]:
 		var candidate := exe_dir.path_join(name)
 		if FileAccess.file_exists(candidate):
 			return candidate
 	for filename in DirAccess.get_files_at(exe_dir):
-		if filename.get_extension().to_lower() == "pck" and filename.to_lower() != "rwn_boot.pck":
+		var low := filename.to_lower()
+		if filename.get_extension().to_lower() == "pck" and low != "rwn_boot.pck" and low != "resources.pck":
 			return exe_dir.path_join(filename)
+	var res_fallback := exe_dir.path_join("resources.pck")
+	if FileAccess.file_exists(res_fallback):
+		return res_fallback
 	return ""
 
 
@@ -67,6 +71,9 @@ func _init() -> void:
 	print("%s Base pack mounted: %s (%s)" % [LOG_PREFIX, str(mounted), base_pck])
 	if not mounted:
 		push_error("%s Failed to mount base game PCK: %s" % [LOG_PREFIX, base_pck])
+	var res_pck := exe_dir.path_join("resources.pck")
+	if FileAccess.file_exists(res_pck) and res_pck != base_pck:
+		ProjectSettings.load_resource_pack(res_pck, false)
 
 
 func _ready() -> void:

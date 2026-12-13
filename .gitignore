@@ -1,0 +1,34 @@
+# Local user game directory cache (never commit)
+rwn_game_dir.txt
+
+# Game symlinks, hardlinks, and generated PCK build artifacts
+launch/
+build/*.pck
+build/launch_rwn_mod.bat
+build/boot_assets/
+
+# Godot & Python caches
+.godot/
+*.import
+!AuthorName-RealWorldNetworking/boot_assets/
+!AuthorName-RealWorldNetworking/boot_assets/**
+!AuthorName-RealWorldNetworking/boot_assets/.godot/
+!AuthorName-RealWorldNetworking/boot_assets/.godot/**
+!AuthorName-RealWorldNetworking/boot_assets/.godot/imported/
+!AuthorName-RealWorldNetworking/boot_assets/.godot/imported/**
+__pycache__/
+*.pyc
+
+# Logs & crash dumps
+*.log
+*.core
+
+# Native binaries & packed game assets (never commit)
+*.x86_64
+*.pck
+*.so
+*.so.*
+
+AGENTS.md
+doc/
+HANDOFF_STATE.md
