@@ -91,6 +91,10 @@ func _ready() -> void:
 		"res://scenes/graph_network_simulation/programs/base_classes/packet_processors/network_router.gd",
 		"res://scenes/screen/apps/netshell/net_shell.gd",
 		"res://scenes/players/multiplayer_mouse.gd",
+		"res://scenes/proposals/base_classes/prop_mod_controller.gd",
+		"res://scenes/addons/onboarding/onboarding_controller.gd",
+		"res://scenes/screen/apps/thesecretariat/the_secretariat.gd",
+		"res://scenes/screen/apps/skyline/skyline.gd",
 	]
 	var ok_count: int = 0
 	for p in scripts:

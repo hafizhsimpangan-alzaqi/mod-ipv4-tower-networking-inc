@@ -1,7 +1,7 @@
 # HANDOFF_STATE.md
-- **Last Active Agent:** Codex
-- **Last Updated:** 2026-12-12 13:17
-- **Current Phase:** v1.1.1 — Windows launcher bundle, Linux regression verified
+- **Last Active Agent:** Antigravity
+- **Last Updated:** 2026-12-12 23:12
+- **Current Phase:** v1.3.0 — Free Floor Builder + All Proposals GDScript patches
 
 ## 1. Discovered Game Internals (Do Not Re-Scan)
 - Paths relative to `AuthorName-RealWorldNetworking/patches/scenes/`. Simulation root G is `graph_network_simulation/`. Godot 4.6.2 template_release requires guarded Variant returns and valid instances. Load game scripts dynamically in the bootstrap after mounting base_game.pck.
@@ -9,6 +9,8 @@
 - Packet class/object structure: `G/logic/base_classes/network_packet_root.gd :: get_packet` returns Dictionary with root, src_controller, src_hwaddr, src_laddr, dst_laddr, ttl, curr_ingress_port_id, previous_controller, traffic_class and rwn_vlan_id. `G/logic/modules/packet_control.gd :: receive_packet, _on_clock_timeout, _process_in_queue, put_packet_to_out_queue, flush_out_queue` carry rwn_next_hop, rwn_l2_budget, rwn_echo_request and rwn_dhcp.
 - Switch/Router/Host node classes: `units/device_unit.gd` with `G/logic/logic_controller.gd`, processors in `G/programs/base_classes/packet_processors/{network_hub,vlan_hub,network_router,vlan_router,ha_router}.gd`. Tooltip in `players/multiplayer_mouse.gd :: _rwn_build_tooltip_lines`.
 - Save/Load manager path: `G/logic/logic_controller.gd :: _on_save_export(save_obj), _on_save_import(save_obj)` via rwn_mod_state and DeviceNetState.to_dict/from_dict.
+- Proposals controller: `scenes/proposals/base_classes/prop_mod_controller.gd :: _try_make_new_candidates, _shuffle_new_proposals, proposals_per_batch`.
+- Floor build & elevator UI: `scenes/addons/onboarding/onboarding_controller.gd :: _pop_floor_q, rwn_build_free_floor, rwn_collect_floor_paths`, `scenes/screen/apps/thesecretariat/the_secretariat.gd :: _update_floor_onboardings`, `scenes/screen/apps/skyline/skyline.gd :: _refresh_floorlist`, and `scenes/games/game_world.gd :: add_location, _update_locations_array`.
 
 ## 2. Completed Work
 - [x] Phases 1–3 and prior Tahap 1–6.8 retained from v1.0.0. Bootstrap PCK overlay via build_rwn_pck.py and launch_rwn_mod.sh. Original game installation unchanged.
@@ -19,6 +21,10 @@
 
 - [x] v1.1.1 added launch_rwn_mod.bat (drag-and-drop, local/game and Steam paths), updated build_rwn_pck.py to generate build/launch_rwn_mod.bat with CRLF next to build/rwn_boot.pck (1,460,636 bytes). Both artifacts are ignored via .gitignore. Bumped manifest.json.
 - [x] rwn_pack_loader.gd resolves RWN_BASE_PCK, base_game.pck, tower_networking_inc.pck, resources.pck and other PCKs excluding rwn_boot.pck. RWN_GAME_DIR points to the original EXE directory in temporary-copy mode. Verified normal Linux launcher (SELFTEST_RC=0, 18/18, stage7_ok=true), plus six isolated headless runs using regular files, spaces in paths, override priority, fallback names, bootstrap exclusion and a separate temporary executable directory. No networking or Linux launcher changes.
+- [x] External-mod manifest fix outside RWN codebase: backed up and updated `tower-networking-inc` dependency constraints in `~/.local/share/godot/app_userdata/Tower Networking Inc/mods/{all-proposals,luajit-support}/mod.jsonc` from `^0.10.x` to `>=0.10.x` for game `0.12.7`.
+- [x] v1.2.0 ported All Proposals (`SHIFT+O` / `SHIFT+U`) to `patches/scenes/proposals/base_classes/prop_mod_controller.gd`, added it to `rwn_pack_loader.gd` selftest, bumped `manifest.json` to `1.2.0`, rebuilt `build/rwn_boot.pck` (1,467,852 bytes, 47 entries). Moved `all-proposals` and `luajit-support` to `~/.local/share/godot/app_userdata/Tower Networking Inc/mods-disabled/` and backed up/cleared `mod_preset.json`. Verified `RWN_SELFTEST=1 ./launch_rwn_mod.sh --headless` returned `RC=0` with `SELFTEST scripts=19/19 ... stage7_ok=true` and `Found 0 mods` / no exceptions in `godot.log`.
+- [x] Switched All Proposals hotkey handler in `prop_mod_controller.gd` from `_unhandled_key_input` to `_input` with `LineEdit`/`TextEdit` focus guard and `set_process_input(true)` in `_enter_tree()` (subclass `scenes/proposals/packs/standard.gd` overrides `_ready()` without `super()`). Rebuilt `build/rwn_boot.pck` (1,468,188 bytes, 47 entries); `RWN_SELFTEST=1 ./launch_rwn_mod.sh --headless` passed (`RC=0`, `scripts=19/19 ... stage7_ok=true`).
+- [x] v1.3.0 added Free Floor Builder across `patches/scenes/addons/onboarding/onboarding_controller.gd` (`SHIFT+F` via `_input` + focus guard, `rwn_build_free_floor`, cap-free `_pop_floor_q`), `patches/scenes/screen/apps/thesecretariat/the_secretariat.gd` (OptionButton + `+ Build (Free)` in `Floor build` tab, live refresh on `location_array_updated`), and `patches/scenes/screen/apps/skyline/skyline.gd` (live `_refresh_floorlist` on `location_array_updated`). Registered all 3 in `rwn_pack_loader.gd`, bumped `manifest.json` to `1.3.0`, rebuilt `build/rwn_boot.pck` (1,487,564 bytes, 53 entries). Verified `RWN_SELFTEST=1 ./launch_rwn_mod.sh --headless` passed (`RC=0`, `SELFTEST scripts=22/22 ... stage7_ok=true`).
 
 ## 3. In-Progress / Blockers / Known Issues
 - [/] Phase 4 headless tests step real packet queues with simulated socket links and clocks. Save tests round-trip state through JSON. Interactive GUI, physical cabling and full game save files remain unverified.
@@ -26,6 +32,8 @@
 - DHCP uses simulated broadcast frames, explicit renew via DORA, Unix seconds and one binding per client HWADDR on each server. No relay or automatic T1/T2 renewals.
 
 - [/] Windows cmd.exe and Steam/standalone installs unavailable here. Linux game binary explicitly rejects --main-pack (path overrides compiled out). The BAT checks for that diagnostic with findstr and uses a temporary rwn_boot.exe, pack and DLL copies when detected. This detection and cleanup still need native Windows testing.
+- [/] All Proposals (`SHIFT+O` / `SHIFT+U` in `prop_mod_controller.gd`) uses `_input` + focus guard (`_enter_tree` enables input because `packs/standard.gd` overrides `_ready()` without `super()`), is host-only (`multiplayer.is_server()`), mode is not persisted across save/load, and interactive Secretariat GUI toggle has not yet been GUI-verified.
+- [/] Free Floor Builder (`SHIFT+F` and Secretariat `Floor build` tab) is host-only (`multiplayer.is_server()`), `SHIFT+F` requires `OnboardingController` (present in Tower/Endless scenarios; the Secretariat button works even without `OnboardingController`), and interactive GUI + elevator/save verification is pending.
 
 ## 4. Exact Next Step for the Next Agent
-- [ ] Test the two build files on native Windows Steam and standalone installs, confirming the launcher opens the mod, loads the original game PCK and removes temporary compatibility files on exit.
+- [ ] GUI-test Free Floor Builder (The Secretariat → `Floor build` tab `+ Build (Free)` and `SHIFT+F`, plus elevator/Skyline refresh) and `SHIFT+O`/`SHIFT+U` via `./launch_rwn_mod.sh` (and verify the two Windows build files on native Windows Steam/standalone installs when available).
